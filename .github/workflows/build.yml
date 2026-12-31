@@ -24,25 +24,25 @@ jobs:
             libxml2-dev pkg-config \
             clang lld \
             dpkg-dev fakeroot \
-            ldid
-        continue-on-error: false
+            zip unzip xz-utils
+
+      - name: Install ldid
+        run: |
+          curl -fsSL -o /tmp/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_linux_x86_64
+          chmod +x /tmp/ldid
+          sudo mv /tmp/ldid /usr/local/bin/ldid
+          ldid -v || true
 
       - name: Install Theos
         run: |
           export THEOS=$HOME/theos
           git clone --recursive https://github.com/theos/theos.git $THEOS
-          # Theos cần ldid; dùng bản từ apt hoặc tải bản linux
-          if ! command -v ldid >/dev/null 2>&1; then
-            curl -fsSL -o /usr/local/bin/ldid \
-              https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64
-            chmod +x /usr/local/bin/ldid
-          fi
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
 
       - name: Install iOS SDK
         run: |
-          # Theos có thể tự lấy SDK qua lệnh install-sdk nếu có sẵn trong repo
           if [ -x "$THEOS/bin/install-sdk" ]; then
             $THEOS/bin/install-sdk 16.5 || true
           fi
