@@ -11,7 +11,6 @@ extern void IOHIDEventSetIntegerValue(IOHIDEventRef event, uint32_t field, CFInd
 extern void IOHIDEventSetDoubleValue(IOHIDEventRef event, uint32_t field, double value);
 extern void IOHIDEventSystemClientDispatchEvent(void *client, IOHIDEventRef event);
 
-// Hằng số private: định nghĩa tay để không phụ thuộc header private
 #define kIOHIDEventFieldDigitizerEventMask 0x80002
 #define kIOHIDEventFieldDigitizerX         0x80000
 #define kIOHIDEventFieldDigitizerY         0x80001
@@ -21,8 +20,27 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// Cửa sổ xuyên qua: chỉ nhận touch trong vùng cursor, ngoài vùng trả nil cho app dưới
+@interface GGMouseWindow : UIWindow
+@property (nonatomic, weak) UIView *interactiveView;
+@end
+
+@implementation GGMouseWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (self.interactiveView) {
+        CGRect r = [self.interactiveView convertRect:self.interactiveView.bounds toView:self];
+        // Mở rộng vùng chạm quanh cursor để dễ kéo
+        r = CGRectInset(r, -40, -40);
+        if (CGRectContainsPoint(r, point)) {
+            return [super hitTest:point withEvent:event];
+        }
+    }
+    return nil; // xuyên qua xuống app dưới
+}
+@end
+
 @interface GGMouseOverlay () {
-    UIWindow *_window;
+    GGMouseWindow *_window;
     UIView *_cursorView;
     UIPanGestureRecognizer *_pan;
     UITapGestureRecognizer *_tap;
@@ -64,12 +82,13 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         UIWindowScene *ws = (UIWindowScene *)scene;
         if (ws.activationState != UISceneActivationStateForegroundActive) continue;
-        UIWindow *w = [[UIWindow alloc] initWithWindowScene:ws];
+        GGMouseWindow *w = [[GGMouseWindow alloc] initWithWindowScene:ws];
         w.windowLevel = UIWindowLevelAlert + 1000.0;
         w.backgroundColor = [UIColor clearColor];
         w.userInteractionEnabled = YES;
         w.rootViewController = [UIViewController new];
         w.rootViewController.view.backgroundColor = [UIColor clearColor];
+        w.rootViewController.view.userInteractionEnabled = YES;
         return w;
     }
     return nil;
@@ -77,38 +96,45 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
 
 - (void)show {
     if (self.visible) return;
-    _window = [self activeWindow];
+    _window = (GGMouseWindow *)[self activeWindow];
     if (!_window) return;
+
+    UIView *root = _window.rootViewController.view;
+    root.frame = _window.bounds;
 
     _cursorView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, _size, _size)];
     _cursorView.backgroundColor = [UIColor clearColor];
     _cursorView.layer.cornerRadius = _size / 2.0;
+    _cursorView.layer.masksToBounds = YES;
     _cursorView.layer.borderWidth = 2.0;
     _cursorView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:_opacity].CGColor;
     _cursorView.layer.backgroundColor = [UIColor colorWithWhite:0.0 alpha:_opacity * 0.4].CGColor;
     _cursorView.userInteractionEnabled = NO;
-    [_window.rootViewController.view addSubview:_cursorView];
+    [root addSubview:_cursorView];
+    _window.interactiveView = _cursorView;
     [self updateCursorPosition];
 
+    // Đăng ký gesture trên chính window để bắt cử chỉ toàn màn hình
     _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-    [_window.rootViewController.view addGestureRecognizer:_pan];
+    [_window addGestureRecognizer:_pan];
 
     _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
-    [_window.rootViewController.view addGestureRecognizer:_tap];
+    [_window addGestureRecognizer:_tap];
 
     _twoTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoTap:)];
     _twoTap.numberOfTouchesRequired = 2;
-    [_window.rootViewController.view addGestureRecognizer:_twoTap];
+    [_window addGestureRecognizer:_twoTap];
 
     _twoPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleTwoPan:)];
     _twoPan.minimumNumberOfTouches = 2;
     _twoPan.maximumNumberOfTouches = 2;
-    [_window.rootViewController.view addGestureRecognizer:_twoPan];
+    [_window addGestureRecognizer:_twoPan];
 
     _window.hidden = NO;
 }
 
 - (void)hide {
+    _window.interactiveView = nil;
     _window.hidden = YES;
     _window = nil;
     _cursorView = nil;
@@ -125,10 +151,10 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
 }
 
 - (void)handlePan:(UIPanGestureRecognizer *)g {
-    CGPoint t = [g translationInView:_window.rootViewController.view];
+    CGPoint t = [g translationInView:_window];
     _cursorX += t.x * _speed;
     _cursorY += t.y * _speed;
-    [g setTranslation:CGPointZero inView:_window.rootViewController.view];
+    [g setTranslation:CGPointZero inView:_window];
     [self updateCursorPosition];
 }
 
@@ -143,9 +169,9 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
 }
 
 - (void)handleTwoPan:(UIPanGestureRecognizer *)g {
-    CGPoint t = [g translationInView:_window.rootViewController.view];
+    CGPoint t = [g translationInView:_window];
     _cursorY -= t.y * _speed;
-    [g setTranslation:CGPointZero inView:_window.rootViewController.view];
+    [g setTranslation:CGPointZero inView:_window];
     [self updateCursorPosition];
 }
 
