@@ -1,37 +1,33 @@
-#import <UIKit/UIKit.h>
+#import <SpringBoard/SpringBoard.h>
+#import "GGMouseOverlay.h"
 
-@interface OverlayWindow : UIWindow
-@end
+// Toggle bằng nút Volume Down + Volume Up cùng lúc (đơn giản: volume down 3 lần nhanh)
+static int volumePressCount = 0;
 
-@implementation OverlayWindow
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *hitView = [super hitTest:point withEvent:event];
-    return (hitView == self) ? nil : hitView;
+%hook SBVolumeControl
+- (void)increaseVolume {
+    %orig;
 }
-@end
-
-static OverlayWindow *overlayWin = nil;
+%end
 
 %hook SpringBoard
-
-- (void)applicationDidFinishLaunching:(id)application {
+- (void)applicationDidFinishLaunching:(id)app {
     %orig;
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        CGRect bounds = [UIScreen mainScreen].bounds;
-        overlayWin = [[OverlayWindow alloc] initWithFrame:bounds];
-        overlayWin.windowLevel = UIWindowLevelAlert + 100;
-        overlayWin.backgroundColor = [UIColor clearColor];
-        overlayWin.hidden = NO;
-
-        UIButton *configBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        configBtn.frame = CGRectMake(20, 100, 44, 44);
-        configBtn.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.7];
-        [configBtn setTitle:@"KM" forState:UIControlStateNormal];
-        [configBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        configBtn.layer.cornerRadius = 22;
-        [overlayWin addSubview:configBtn];
+    // Overlay khởi động cùng SpringBoard
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        [[GGMouseOverlay shared] show];
     });
 }
-
 %end
+
+// Toggle nhanh qua NotificationCenter: gửi notification "com.kindmops.ggmouse.toggle"
+%ctor {
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:@"com.kindmops.ggmouse.toggle"
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *n) {
+                    [[GGMouseOverlay shared] toggle];
+                }];
+}
