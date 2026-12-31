@@ -1,21 +1,21 @@
 #import "GGMouseOverlay.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import <mach/mach_time.h>
 
-// Private IOHIDEvent APIs (jailbreak only)
 extern void IOHIDEventSystemClientScheduleWithRunLoop(void *client, CFRunLoopRef rl, CFStringRef mode);
 extern void *IOHIDEventSystemClientCreate(CFAllocatorRef alloc);
 typedef void *IOHIDEventRef;
 extern IOHIDEventRef IOHIDEventCreateDigitizerEvent(CFAllocatorRef alloc, uint64_t time, uint32_t type, uint32_t idx, uint32_t identity, uint32_t eventMask, uint32_t buttonMask, double x, double y, double z, double tipPressure, double barrelPressure, bool range, bool touch, uint32_t options);
-extern void IOHIDEventAppendEvent(IOHIDEventRef parent, IOHIDEventRef child, uint32_t options);
 extern void IOHIDEventSetIntegerValue(IOHIDEventRef event, uint32_t field, CFIndex value);
 extern void IOHIDEventSetDoubleValue(IOHIDEventRef event, uint32_t field, double value);
-extern void IOHIDEventSetFloatValue(IOHIDEventRef event, uint32_t field, float value);
-extern IOHIDEventRef IOHIDEventCreateDigitizerFingerEvent(CFAllocatorRef alloc, uint64_t time, uint32_t index, uint32_t identity, uint32_t eventMask, double x, double y, double z, double tipPressure, double twist, bool range, bool touch, uint32_t options);
 extern void IOHIDEventSystemClientDispatchEvent(void *client, IOHIDEventRef event);
 
-#define kIOHIDEventFieldDigitizerX       0x80000
-#define kIOHIDEventFieldDigitizerY       0x80001
+// Hằng số private: định nghĩa tay để không phụ thuộc header private
+#define kIOHIDEventFieldDigitizerEventMask 0x80002
+#define kIOHIDEventFieldDigitizerX         0x80000
+#define kIOHIDEventFieldDigitizerY         0x80001
+#define kIOHIDDigitizerEventMask_Finger    0x01
 
 static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -60,7 +60,6 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
 - (BOOL)visible { return _window != nil && !_window.hidden; }
 
 - (UIWindow *)activeWindow {
-    // Window level above everything, excluding system alerts
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         UIWindowScene *ws = (UIWindowScene *)scene;
@@ -91,7 +90,6 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     [_window.rootViewController.view addSubview:_cursorView];
     [self updateCursorPosition];
 
-    // Gestures on root view
     _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
     [_window.rootViewController.view addGestureRecognizer:_pan];
 
@@ -107,13 +105,10 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     _twoPan.maximumNumberOfTouches = 2;
     [_window.rootViewController.view addGestureRecognizer:_twoPan];
 
-    // Make root view pass through touches to underlying app except gestures we capture
-    _window.rootViewController.view.userInteractionEnabled = YES;
     _window.hidden = NO;
 }
 
 - (void)hide {
-    [_window removeFromSuperview];
     _window.hidden = YES;
     _window = nil;
     _cursorView = nil;
@@ -129,8 +124,6 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     _cursorView.center = CGPointMake(_cursorX, _cursorY);
 }
 
-#pragma mark - Gestures
-
 - (void)handlePan:(UIPanGestureRecognizer *)g {
     CGPoint t = [g translationInView:_window.rootViewController.view];
     _cursorX += t.x * _speed;
@@ -141,13 +134,11 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
 
 - (void)handleTap:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
-    // Left click at cursor position
     [self injectTapAtX:_cursorX y:_cursorY duration:0.05];
 }
 
 - (void)handleTwoTap:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
-    // Right click (treated as long-press tap for now)
     [self injectTapAtX:_cursorX y:_cursorY duration:0.20];
 }
 
@@ -158,10 +149,7 @@ static inline CGFloat clamp(CGFloat v, CGFloat lo, CGFloat hi) {
     [self updateCursorPosition];
 }
 
-#pragma mark - IOHID event injection
-
 - (void)injectTapAtX:(CGFloat)x y:(CGFloat)y duration:(NSTimeInterval)dur {
-    // Coordinates must be in device pixels / normalized 0..1 per SpringBoard HID
     CGSize sz = UIScreen.mainScreen.bounds.size;
     double nx = (double)x / sz.width;
     double ny = (double)y / sz.height;
