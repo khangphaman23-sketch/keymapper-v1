@@ -43,10 +43,12 @@ jobs:
 
       - name: Install iOS SDK
         run: |
-          if [ -x "$THEOS/bin/install-sdk" ]; then
-            $THEOS/bin/install-sdk 16.5 || true
-          fi
-          ls -la $THEOS/sdks || true
+          mkdir -p $THEOS/sdks
+          cd /tmp
+          curl -fsSL -o sdks.zip https://github.com/theos/sdks/archive/master.zip
+          unzip -q sdks.zip
+          cp -r sdks-master/iPhoneOS16.5.sdk $THEOS/sdks/
+          ls -la $THEOS/sdks/
 
       - name: Build package
         run: |
