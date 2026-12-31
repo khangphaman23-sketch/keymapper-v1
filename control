@@ -1,0 +1,9 @@
+Package: com.yourname.mykeymapper
+Name: MyKeyMapper
+Version: 1.0.0
+Architecture: iphoneos-arm64e
+Description: Keymapper chuot va ban phim cho iOS Jailbreak
+Maintainer: YourName
+Author: YourName
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 15.0)
