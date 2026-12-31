@@ -40,6 +40,12 @@ jobs:
           git clone --recursive https://github.com/theos/theos.git $THEOS
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
+          
+      - name: Install iOS Toolchain
+        run: |
+          mkdir -p $THEOS/toolchain
+          curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJvf - -C $THEOS/toolchain/
+          ls -la $THEOS/toolchain/linux/iphone/bin/clang
 
       - name: Install iOS SDK
         run: |
