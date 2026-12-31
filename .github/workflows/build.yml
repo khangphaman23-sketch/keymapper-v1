@@ -1,0 +1,61 @@
+name: Build Deb
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            make git curl ca-certificates \
+            perl libssl-dev libplist-dev \
+            libxml2-dev pkg-config \
+            clang lld \
+            dpkg-dev fakeroot \
+            ldid
+        continue-on-error: false
+
+      - name: Install Theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          # Theos cần ldid; dùng bản từ apt hoặc tải bản linux
+          if ! command -v ldid >/dev/null 2>&1; then
+            curl -fsSL -o /usr/local/bin/ldid \
+              https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64
+            chmod +x /usr/local/bin/ldid
+          fi
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
+
+      - name: Install iOS SDK
+        run: |
+          # Theos có thể tự lấy SDK qua lệnh install-sdk nếu có sẵn trong repo
+          if [ -x "$THEOS/bin/install-sdk" ]; then
+            $THEOS/bin/install-sdk 16.5 || true
+          fi
+          ls -la $THEOS/sdks || true
+
+      - name: Build package
+        run: |
+          make clean || true
+          make package FINALPACKAGE=1
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ggmouse-deb
+          path: packages/*.deb
+          if-no-files-found: error
