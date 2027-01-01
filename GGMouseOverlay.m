@@ -657,4 +657,42 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 #pragma mark - IOHID injection
 
 - (void)injectTapAtX:(CGFloat)x y:(CGFloat)y duration:(NSTimeInterval)dur {
-    CGSize sz
+    CGSize sz = UIScreen.mainScreen.bounds.size;
+    double nx = (double)x / sz.width;
+    double ny = (double)y / sz.height;
+
+    IOHIDEventRef down = IOHIDEventCreateDigitizerFingerEvent(
+        kCFAllocatorDefault, mach_absolute_time(), 1, 2,
+        kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
+        nx, ny, 0.0, 1.0, 0.0, true, true, 0);
+    IOHIDEventSetIntegerValue(down, kIOHIDEventFieldIsBuiltIn, 1);
+    IOHIDEventSetIntegerValue(down, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
+    [self dispatchHID:down];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        IOHIDEventRef up = IOHIDEventCreateDigitizerFingerEvent(
+            kCFAllocatorDefault, mach_absolute_time(), 1, 2,
+            kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
+            nx, ny, 0.0, 0.0, 0.0, false, false, 0);
+        IOHIDEventSetIntegerValue(up, kIOHIDEventFieldIsBuiltIn, 1);
+        IOHIDEventSetIntegerValue(up, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
+        [self dispatchHID:up];
+    });
+}
+
+- (void)dispatchHID:(IOHIDEventRef)ev {
+    static void *client = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
+        if (client) {
+            IOHIDEventSystemClientScheduleWithRunLoop(client, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
+        }
+    });
+    if (client && ev) {
+        IOHIDEventSystemClientDispatchEvent(client, ev);
+    }
+}
+
+@end
