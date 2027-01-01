@@ -1,8 +1,8 @@
 Package: com.kindmops.ggmouse.launcher
 Name: GG Mouse Launcher
-Version: 0.1.4
+Version: 0.1.2
 Architecture: iphoneos-arm64
-Description: Launcher app for GG Mouse (jailbreak)
+Description: Launcher app for GG Mouse
 Maintainer: kindmops
 Author: kindmops
 Section: Applications
