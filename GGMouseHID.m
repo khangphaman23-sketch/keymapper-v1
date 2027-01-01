@@ -1,32 +1,40 @@
 #import "GGMouseHID.h"
 #import "GGMouseOverlay.h"
-#import <IOKit/hid/IOHIDEventSystemClient.h>
-#import <IOKit/hid/IOHIDEventTypes.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 
-extern void IOHIDEventSystemClientScheduleWithRunLoop(IOHIDEventSystemClientRef client, CFRunLoopRef rl, CFStringRef mode);
-extern void *IOHIDEventSystemClientCreate(CFAllocatorRef alloc);
-extern void IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef client, CFDictionaryRef matching);
-extern void IOHIDEventSystemClientRegisterEventCallback(IOHIDEventSystemClientRef client, void (*callback)(void *, void *, IOHIDEventRef, void *), void *target, void *refcon);
-extern double IOHIDEventGetFloatValue(IOHIDEventRef event, IOHIDEventField field);
-extern CFIndex IOHIDEventGetIntegerValue(IOHIDEventRef event, IOHIDEventField field);
-extern IOHIDEventType IOHIDEventGetType(IOHIDEventRef event);
+// --- Khai báo IOHID private thủ công (không dùng header private) ---
+typedef void *IOHIDEventRef;
+typedef void *IOHIDEventSystemClientRef;
 
-#ifndef kHIDPage_GenericDesktop
+extern IOHIDEventSystemClientRef IOHIDEventSystemClientCreate(CFAllocatorRef allocator);
+extern void IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef client, CFDictionaryRef matching);
+extern void IOHIDEventSystemClientScheduleWithRunLoop(IOHIDEventSystemClientRef client, CFRunLoopRef runLoop, CFStringRef runLoopMode);
+extern void IOHIDEventSystemClientRegisterEventCallback(IOHIDEventSystemClientRef client, void (*callback)(void *, void *, IOHIDEventRef, void *), void *target, void *refcon);
+
+extern int IOHIDEventGetType(IOHIDEventRef event);
+extern CFIndex IOHIDEventGetIntegerValue(IOHIDEventRef event, uint32_t field);
+extern double IOHIDEventGetFloatValue(IOHIDEventRef event, uint32_t field);
+
+// Giá trị hằng cho IOHIDEvent
+#define kIOHIDEventTypeKeyboard    1
+#define kIOHIDEventTypeDigitizer   11
+
+#define kIOHIDEventFieldKeyboardUsage   0x10000
+#define kIOHIDEventFieldKeyboardDown    0x10001
+#define kIOHIDEventFieldDigitizerX      0x80000
+#define kIOHIDEventFieldDigitizerY      0x80001
+
+// Hằng HID usage
 #define kHIDPage_GenericDesktop 0x01
-#endif
-#ifndef kHIDUsage_GD_Keyboard
-#define kHIDUsage_GD_Keyboard 0x06
-#endif
-#ifndef kHIDUsage_GD_Mouse
-#define kHIDUsage_GD_Mouse 0x02
-#endif
+#define kHIDUsage_GD_Keyboard   0x06
+#define kHIDUsage_GD_Mouse      0x02
 
 static IOHIDEventSystemClientRef gClient = NULL;
 
 static void hidCallback(void *target, void *refcon, IOHIDEventRef event, void *sender) {
     if (!event) return;
-    IOHIDEventType type = IOHIDEventGetType(event);
+    int type = IOHIDEventGetType(event);
     if (type == kIOHIDEventTypeKeyboard) {
         CFIndex usage = IOHIDEventGetIntegerValue(event, kIOHIDEventFieldKeyboardUsage);
         CFIndex down  = IOHIDEventGetIntegerValue(event, kIOHIDEventFieldKeyboardDown);
@@ -60,6 +68,7 @@ static void hidCallback(void *target, void *refcon, IOHIDEventRef event, void *s
     gClient = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
     if (!gClient) return;
 
+    // Matching cho bàn phím Bluetooth
     NSDictionary *kbMatch = @{
         @"PrimaryUsagePage": @(kHIDPage_GenericDesktop),
         @"PrimaryUsage": @(kHIDUsage_GD_Keyboard)
