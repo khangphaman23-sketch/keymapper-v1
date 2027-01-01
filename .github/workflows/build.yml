@@ -77,31 +77,46 @@ jobs:
 
       - name: Collect debs
         run: |
-          mkdir -p out
-          cp packages/*.deb out/ 2>/dev/null || true
-          cp launcher/packages/*.deb out/ 2>/dev/null || true
+          mkdir -p out/debs
+          cp packages/*.deb out/debs/ 2>/dev/null || true
+          cp launcher/packages/*.deb out/debs/ 2>/dev/null || true
           echo "Collected packages:"
-          ls -la out/
-          if [ -z "$(ls -A out/*.deb 2>/dev/null)" ]; then
+          ls -la out/debs/
+          if [ -z "$(ls -A out/debs/*.deb 2>/dev/null)" ]; then
             echo "ERROR: no .deb files found"
             exit 1
           fi
+
+      - name: Build Sileo repo index
+        run: |
+          cd out
+          dpkg-scanpackages debs /dev/null > Packages
+          gzip -c Packages > Packages.gz
+          cat > Release <<EOF
+          Origin: GG Mouse Repo
+          Label: GG Mouse
+          Suite: stable
+          Version: 1.0
+          Architectures: iphoneos-arm64
+          Components: main
+          EOF
+          ls -la
 
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
           name: ggmouse-debs
-          path: out/*.deb
+          path: out/debs/*.deb
           if-no-files-found: error
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.deb
+          files: out/debs/*.deb
           generate_release_notes: true
 
-      - name: Deploy to GitHub Pages (Sileo repo)
+      - name: Deploy to GitHub Pages
         if: github.ref == 'refs/heads/main'
         uses: peaceiris/actions-gh-pages@v4
         with:
