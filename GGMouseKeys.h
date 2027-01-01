@@ -1,3 +1,4 @@
+// GGMouseKeys.h
 #import <Foundation/Foundation.h>
 
 @interface GGMouseKeys : NSObject
