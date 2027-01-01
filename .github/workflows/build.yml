@@ -3,6 +3,8 @@ name: Build Deb
 on:
   push:
     branches: [ main ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -10,6 +12,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -40,12 +44,12 @@ jobs:
           git clone --recursive https://github.com/theos/theos.git $THEOS
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
-          
+
       - name: Install iOS Toolchain
         run: |
           mkdir -p $THEOS/toolchain
           curl -sL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJvf - -C $THEOS/toolchain/
-          ls -la $THEOS/toolchain/linux/iphone/bin/clang
+          $THEOS/toolchain/linux/iphone/bin/clang --version
 
       - name: Install iOS SDK
         run: |
@@ -56,14 +60,40 @@ jobs:
           cp -r sdks-master/iPhoneOS16.5.sdk $THEOS/sdks/
           ls -la $THEOS/sdks/
 
-      - name: Build package
+      - name: Build tweak package
         run: |
           make clean || true
           make package FINALPACKAGE=1
 
+      - name: Build launcher package
+        if: hashFiles('launcher/Makefile') != ''
+        run: |
+          cd launcher
+          make clean || true
+          make package FINALPACKAGE=1
+
+      - name: Collect debs
+        run: |
+          mkdir -p out
+          cp packages/*.deb out/ 2>/dev/null || true
+          cp launcher/packages/*.deb out/ 2>/dev/null || true
+          echo "Collected packages:"
+          ls -la out/
+          if [ -z "$(ls -A out/*.deb 2>/dev/null)" ]; then
+            echo "ERROR: no .deb files found"
+            exit 1
+          fi
+
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ggmouse-deb
-          path: packages/*.deb
+          name: ggmouse-debs
+          path: out/*.deb
           if-no-files-found: error
+
+      - name: Upload to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.deb
+          generate_release_notes: true
