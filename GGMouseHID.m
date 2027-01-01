@@ -3,7 +3,6 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 
-// --- Khai báo IOHID private thủ công (không dùng header private) ---
 typedef void *IOHIDEventRef;
 typedef void *IOHIDEventSystemClientRef;
 
@@ -16,7 +15,6 @@ extern int IOHIDEventGetType(IOHIDEventRef event);
 extern CFIndex IOHIDEventGetIntegerValue(IOHIDEventRef event, uint32_t field);
 extern double IOHIDEventGetFloatValue(IOHIDEventRef event, uint32_t field);
 
-// Giá trị hằng cho IOHIDEvent
 #define kIOHIDEventTypeKeyboard    1
 #define kIOHIDEventTypeDigitizer   11
 
@@ -25,7 +23,6 @@ extern double IOHIDEventGetFloatValue(IOHIDEventRef event, uint32_t field);
 #define kIOHIDEventFieldDigitizerX      0x80000
 #define kIOHIDEventFieldDigitizerY      0x80001
 
-// Hằng HID usage
 #define kHIDPage_GenericDesktop 0x01
 #define kHIDUsage_GD_Keyboard   0x06
 #define kHIDUsage_GD_Mouse      0x02
@@ -68,7 +65,6 @@ static void hidCallback(void *target, void *refcon, IOHIDEventRef event, void *s
     gClient = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
     if (!gClient) return;
 
-    // Matching cho bàn phím Bluetooth
     NSDictionary *kbMatch = @{
         @"PrimaryUsagePage": @(kHIDPage_GenericDesktop),
         @"PrimaryUsage": @(kHIDUsage_GD_Keyboard)
