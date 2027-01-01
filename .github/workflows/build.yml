@@ -100,3 +100,12 @@ jobs:
         with:
           files: out/*.deb
           generate_release_notes: true
+
+      - name: Deploy to GitHub Pages (Sileo repo)
+        if: github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./out
+          publish_branch: gh-pages
+          keep_files: true
