@@ -68,7 +68,10 @@ jobs:
       - name: Build launcher package
         if: hashFiles('launcher/Makefile') != ''
         run: |
+          export THEOS=$HOME/theos
           cd launcher
+          echo "PWD=$(pwd)"
+          ls -la
           make clean || true
           make package FINALPACKAGE=1
 
