@@ -1,19 +1,19 @@
 #import "GGMouseOverlay.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <mach/mach_time.h>
 
+// --- IOHID private ---
 extern void IOHIDEventSystemClientScheduleWithRunLoop(void *client, CFRunLoopRef rl, CFStringRef mode);
 extern void *IOHIDEventSystemClientCreate(CFAllocatorRef alloc);
 typedef void *IOHIDEventRef;
-
 extern IOHIDEventRef IOHIDEventCreateDigitizerFingerEvent(
     CFAllocatorRef alloc, uint64_t timeStamp,
     uint32_t index, uint32_t identity, uint32_t eventMask,
     double x, double y, double z,
     double tipPressure, double twist,
     bool range, bool touch, uint32_t options);
-
 extern void IOHIDEventSetIntegerValue(IOHIDEventRef event, uint32_t field, CFIndex value);
 extern void IOHIDEventSetDoubleValue(IOHIDEventRef event, uint32_t field, double value);
 extern void IOHIDEventSystemClientDispatchEvent(void *client, IOHIDEventRef event);
@@ -29,16 +29,12 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// ============================================================================
-// Window xuyên qua: trả về view nếu điểm chạm nằm trong cursor hoặc nút ảo
-// ============================================================================
+// --- Window xuyên qua ---
 @interface GGMouseWindow : UIWindow
 @property (nonatomic, weak) UIView *interactiveView;
 @property (nonatomic, copy) BOOL (^extraHitTest)(CGPoint point, UIWindow *win);
 @end
-
 @implementation GGMouseWindow
-
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (self.extraHitTest && self.extraHitTest(point, self)) {
         return [super hitTest:point withEvent:event];
@@ -50,12 +46,20 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
             return [super hitTest:point withEvent:event];
         }
     }
-    return nil; // xuyên xuống app dưới
+    return nil;
 }
-
 @end
 
-// ============================================================================
+// --- Nút ảo có metadata ---
+@interface GGMouseKeyButton : UIButton
+@property (nonatomic, copy) NSString *keyName;
+@property (nonatomic, copy) NSString *actionType; // touch, swipe, scroll, joystick, fps, freelook, pick, macro
+@property (nonatomic, assign) BOOL isHolding;     // đang giữ ngón (fps/freelook/joystick)
+@end
+@implementation GGMouseKeyButton
+@end
+
+// --- Overlay ---
 @interface GGMouseOverlay () {
     GGMouseWindow *_window;
     UIView *_cursorView;
@@ -65,13 +69,18 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     UIPanGestureRecognizer *_twoPan;
 
     CGFloat _cursorX, _cursorY;
-    CGFloat _speed;
-    CGFloat _size;
-    CGFloat _opacity;
+    CGFloat _speed, _size, _opacity;
 
-    NSMutableArray<UIButton *> *_keyButtons;
+    NSMutableArray<GGMouseKeyButton *> *_keyButtons;
     UIView *_keyboardPanel;
     BOOL _keyboardVisible;
+
+    UIView *_toolPanel;
+    UIView *_componentPanel;
+    BOOL _toolPanelVisible;
+
+    // trạng thái giữ touch cho joystick/fps/freelook
+    BOOL _fingerDown;
 }
 @end
 
@@ -101,9 +110,8 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
 - (BOOL)visible { return _window != nil && !_window.hidden; }
 
-// ============================================================================
-// Tạo window
-// ============================================================================
+#pragma mark - Window
+
 - (GGMouseWindow *)activeWindow {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
@@ -122,9 +130,8 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     return nil;
 }
 
-// ============================================================================
-// Hiển thị / ẩn
-// ============================================================================
+#pragma mark - Hiện / Ẩn
+
 - (void)show {
     if (self.visible) return;
     _window = [self activeWindow];
@@ -146,21 +153,22 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     _window.interactiveView = _cursorView;
     [self updateCursorPosition];
 
-    // Extra hit-test: cho phép chạm vào các nút ảo và bàn phím
     __weak typeof(self) weakSelf = self;
     _window.extraHitTest = ^BOOL(CGPoint point, UIWindow *win) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return NO;
-        for (UIButton *b in strongSelf->_keyButtons) {
+        for (GGMouseKeyButton *b in strongSelf->_keyButtons) {
             if (!b.hidden && CGRectContainsPoint(b.frame, point)) return YES;
         }
-        if (strongSelf->_keyboardPanel && !strongSelf->_keyboardPanel.hidden) {
-            if (CGRectContainsPoint(strongSelf->_keyboardPanel.frame, point)) return YES;
-        }
+        if (strongSelf->_keyboardPanel && !strongSelf->_keyboardPanel.hidden &&
+            CGRectContainsPoint(strongSelf->_keyboardPanel.frame, point)) return YES;
+        if (strongSelf->_toolPanel && !strongSelf->_toolPanel.hidden &&
+            CGRectContainsPoint(strongSelf->_toolPanel.frame, point)) return YES;
+        if (strongSelf->_componentPanel && !strongSelf->_componentPanel.hidden &&
+            CGRectContainsPoint(strongSelf->_componentPanel.frame, point)) return YES;
         return NO;
     };
 
-    // Gesture toàn màn hình cho cursor
     _pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
     [_window addGestureRecognizer:_pan];
 
@@ -176,9 +184,9 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     _twoPan.maximumNumberOfTouches = 2;
     [_window addGestureRecognizer:_twoPan];
 
-    // Nút ảo + bàn phím
     [self buildKeyButtons];
     [self buildKeyboard];
+    [self buildToolPanel];
     [self applyKeyboardVisibility];
 
     _window.hidden = NO;
@@ -189,20 +197,21 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     _window.interactiveView = nil;
     [_keyButtons makeObjectsPerformSelector:@selector(removeFromSuperview)];
     [_keyButtons removeAllObjects];
-    [_keyboardPanel removeFromSuperview];
-    _keyboardPanel = nil;
+    [_keyboardPanel removeFromSuperview]; _keyboardPanel = nil;
+    [_toolPanel removeFromSuperview]; _toolPanel = nil;
+    [_componentPanel removeFromSuperview]; _componentPanel = nil;
     _window.hidden = YES;
     _window = nil;
     _cursorView = nil;
+    _fingerDown = NO;
 }
 
 - (void)toggle {
     if (self.visible) [self hide]; else [self show];
 }
 
-// ============================================================================
-// Cursor
-// ============================================================================
+#pragma mark - Cursor
+
 - (void)updateCursorPosition {
     _cursorX = clampf(_cursorX, 0, UIScreen.mainScreen.bounds.size.width);
     _cursorY = clampf(_cursorY, 0, UIScreen.mainScreen.bounds.size.height);
@@ -219,7 +228,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
 - (void)handleTap:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
-    // Nếu tap rơi vào nút ảo / bàn phím thì bỏ qua (chúng tự xử lý)
     CGPoint p = [g locationInView:_window];
     if (_window.extraHitTest && _window.extraHitTest(p, _window)) return;
     [self injectTapAtX:_cursorX y:_cursorY duration:0.05];
@@ -237,24 +245,34 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     [self updateCursorPosition];
 }
 
-// ============================================================================
-// Nút ảo (keymapper)
-// ============================================================================
+#pragma mark - Key definitions
+
 - (NSArray<NSDictionary *> *)keyDefinitions {
     return @[
-        @{@"t": @"F1",    @"x": @0.90, @"y": @0.09},
-        @{@"t": @"F2",    @"x": @0.82, @"y": @0.09},
-        @{@"t": @"F3",    @"x": @0.74, @"y": @0.09},
-        @{@"t": @"F4",    @"x": @0.66, @"y": @0.09},
-        @{@"t": @"Tab",   @"x": @0.06, @"y": @0.19},
-        @{@"t": @"Q",     @"x": @0.14, @"y": @0.14},
-        @{@"t": @"V",     @"x": @0.54, @"y": @0.27},
-        @{@"t": @"E",     @"x": @0.60, @"y": @0.19},
-        @{@"t": @"G",     @"x": @0.55, @"y": @0.40},
-        @{@"t": @"Z",     @"x": @0.78, @"y": @0.40},
-        @{@"t": @"5",     @"x": @0.17, @"y": @0.37},
-        @{@"t": @"T",     @"x": @0.34, @"y": @0.21},
-        @{@"t": @"Mouse", @"x": @0.82, @"y": @0.30}
+        @{@"t": @"F1", @"type": @"touch",    @"x": @0.94, @"y": @0.12},
+        @{@"t": @"F2", @"type": @"touch",    @"x": @0.86, @"y": @0.12},
+        @{@"t": @"F3", @"type": @"touch",    @"x": @0.78, @"y": @0.12},
+        @{@"t": @"F4", @"type": @"touch",    @"x": @0.70, @"y": @0.12},
+
+        @{@"t": @"Q",  @"type": @"swipe",    @"x": @0.14, @"y": @0.18},
+        @{@"t": @"Tab",@"type": @"touch",    @"x": @0.08, @"y": @0.32},
+        @{@"t": @"E",  @"type": @"touch",    @"x": @0.65, @"y": @0.24},
+        @{@"t": @"T",  @"type": @"touch",    @"x": @0.32, @"y": @0.22},
+        @{@"t": @"V",  @"type": @"touch",    @"x": @0.55, @"y": @0.33},
+        @{@"t": @"B",  @"type": @"joystick", @"x": @0.49, @"y": @0.43},
+        @{@"t": @"G",  @"type": @"touch",    @"x": @0.58, @"y": @0.54},
+        @{@"t": @"Z",  @"type": @"touch",    @"x": @0.80, @"y": @0.58},
+        @{@"t": @"R",  @"type": @"touch",    @"x": @0.91, @"y": @0.73},
+        @{@"t": @"5",  @"type": @"macro",    @"x": @0.28, @"y": @0.68},
+
+        @{@"t": @"M1", @"type": @"touch",    @"x": @0.80, @"y": @0.32},
+        @{@"t": @"M2", @"type": @"touch",    @"x": @0.88, @"y": @0.38},
+        @{@"t": @"M3", @"type": @"scroll",   @"x": @0.92, @"y": @0.45},
+
+        @{@"t": @"Run",   @"type": @"joystick", @"x": @0.65, @"y": @0.45},
+        @{@"t": @"Crouch",@"type": @"fps",      @"x": @0.74, @"y": @0.45},
+        @{@"t": @"Side",  @"type": @"freelook", @"x": @0.86, @"y": @0.55},
+        @{@"t": @"Mouse", @"type": @"pick",     @"x": @0.88, @"y": @0.70}
     ];
 }
 
@@ -271,32 +289,94 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
         CGFloat bx = [d objectForKey:kx] ? [d floatForKey:kx] : [def[@"x"] floatValue];
         CGFloat by = [d objectForKey:ky] ? [d floatForKey:ky] : [def[@"y"] floatValue];
 
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-        b.frame = CGRectMake(bx * screen.width - 22, by * screen.height - 22, 44, 44);
-        b.layer.cornerRadius = 22;
+        GGMouseKeyButton *b = [GGMouseKeyButton buttonWithType:UIButtonTypeCustom];
+        b.keyName = title;
+        b.actionType = def[@"type"] ?: @"touch";
+        b.frame = CGRectMake(bx * screen.width - 19, by * screen.height - 19, 38, 38);
+        b.layer.cornerRadius = 19;
         b.layer.borderWidth = 1.5;
         b.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.85].CGColor;
-        b.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
-        b.titleLabel.font = [UIFont boldSystemFontOfSize:11];
+        b.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:10];
         b.titleLabel.adjustsFontSizeToFitWidth = YES;
         [b setTitle:title forState:UIControlStateNormal];
         [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [b addTarget:self action:@selector(keyButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
 
+        // Kéo để di chuyển nút
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonPanned:)];
         [b addGestureRecognizer:pan];
+
+        // Nhấn giữ lâu để đổi phím / chức năng
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonLongPressed:)];
+        lp.minimumPressDuration = 0.8;
+        [b addGestureRecognizer:lp];
 
         [root addSubview:b];
         [_keyButtons addObject:b];
     }
 }
 
-- (void)keyButtonTapped:(UIButton *)b {
-    NSString *title = [b titleForState:UIControlStateNormal];
-    if ([title isEqualToString:@"Mouse"]) {
-        return;
+#pragma mark - Action thực thi theo loại
+
+- (void)keyButtonTapped:(GGMouseKeyButton *)b {
+    NSString *type = b.actionType;
+    CGPoint p = b.center;
+
+    if ([type isEqualToString:@"macro"]) {
+        [self runMacroAtPoint:p];
+    } else if ([type isEqualToString:@"swipe"]) {
+        [self injectSwipeFrom:CGPointMake(p.x - 40, p.y) to:CGPointMake(p.x + 40, p.y) duration:0.15];
+    } else if ([type isEqualToString:@"scroll"]) {
+        [self injectScrollAtX:p.x y:p.y dy:40];
+    } else if ([type isEqualToString:@"pick"]) {
+        [self injectTapAtX:_cursorX y:_cursorY duration:0.05];
+    } else {
+        // touch/fps/freelook/joystick tap ngắn = 1 tap
+        [self injectTapAtX:p.x y:p.y duration:0.05];
     }
-    [self injectTapAtX:b.center.x y:b.center.y duration:0.05];
+}
+
+- (void)keyButtonLongPressed:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    GGMouseKeyButton *b = (GGMouseKeyButton *)g.view;
+    [self showRenameDialogForButton:b];
+}
+
+- (void)showRenameDialogForButton:(GGMouseKeyButton *)b {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Đổi phím"
+                                                              message:[NSString stringWithFormat:@"Hiện tại: %@ (%@)", b.keyName, b.actionType]
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *t) {
+        t.text = b.keyName;
+        t.placeholder = @"Tên phím (F1, A, M1...)";
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"Đổi tên" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *n = a.textFields.firstObject.text;
+        if (n.length) {
+            b.keyName = n;
+            [b setTitle:n forState:UIControlStateNormal];
+        }
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Chọn chức năng..." style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        [self showFunctionDialogForButton:b];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    [_window.rootViewController presentViewController:a animated:YES completion:nil];
+}
+
+- (void)showFunctionDialogForButton:(GGMouseKeyButton *)b {
+    NSArray *types = @[@"touch", @"swipe", @"scroll", @"joystick", @"fps", @"freelook", @"pick", @"macro"];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Chức năng" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *t in types) {
+        [sheet addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            b.actionType = t;
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = b;
+    sheet.popoverPresentationController.sourceRect = b.bounds;
+    [_window.rootViewController presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)keyButtonPanned:(UIPanGestureRecognizer *)g {
@@ -314,9 +394,68 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     }
 }
 
-// ============================================================================
-// Bàn phím ảo phía dưới
-// ============================================================================
+#pragma mark - Macro / swipe / scroll
+
+- (void)runMacroAtPoint:(CGPoint)p {
+    // Macro mẫu: 3 cú tap liên tiếp tại cùng điểm
+    for (int i = 0; i < 3; i++) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.12 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [self injectTapAtX:p.x y:p.y duration:0.04];
+        });
+    }
+}
+
+- (void)injectSwipeFrom:(CGPoint)a to:(CGPoint)b duration:(NSTimeInterval)dur {
+    CGSize sz = UIScreen.mainScreen.bounds.size;
+    double nx1 = a.x / sz.width, ny1 = a.y / sz.height;
+    double nx2 = b.x / sz.width, ny2 = b.y / sz.height;
+
+    uint64_t now = mach_absolute_time();
+    IOHIDEventRef down = IOHIDEventCreateDigitizerFingerEvent(
+        kCFAllocatorDefault, now, 1, 2,
+        kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
+        nx1, ny1, 0.0, 1.0, 0.0, true, true, 0);
+    IOHIDEventSetIntegerValue(down, kIOHIDEventFieldIsBuiltIn, 1);
+    IOHIDEventSetIntegerValue(down, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
+    [self dispatchHID:down];
+
+    NSInteger steps = 8;
+    for (int i = 1; i <= steps; i++) {
+        double t = (double)i / steps;
+        double nx = nx1 + (nx2 - nx1) * t;
+        double ny = ny1 + (ny2 - ny1) * t;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * t * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            IOHIDEventRef mv = IOHIDEventCreateDigitizerFingerEvent(
+                kCFAllocatorDefault, mach_absolute_time(), 1, 2,
+                kIOHIDDigitizerEventRange,
+                nx, ny, 0.0, 1.0, 0.0, true, true, 0);
+            IOHIDEventSetIntegerValue(mv, kIOHIDEventFieldIsBuiltIn, 1);
+            IOHIDEventSetIntegerValue(mv, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
+            [self dispatchHID:mv];
+        });
+    }
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        IOHIDEventRef up = IOHIDEventCreateDigitizerFingerEvent(
+            kCFAllocatorDefault, mach_absolute_time(), 1, 2,
+            kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
+            nx2, ny2, 0.0, 0.0, 0.0, false, false, 0);
+        IOHIDEventSetIntegerValue(up, kIOHIDEventFieldIsBuiltIn, 1);
+        IOHIDEventSetIntegerValue(up, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
+        [self dispatchHID:up];
+    });
+}
+
+- (void)injectScrollAtX:(CGFloat)x y:(CGFloat)y dy:(CGFloat)dy {
+    // Mô phỏng scroll bằng 1 swipe ngắn dọc
+    [self injectSwipeFrom:CGPointMake(x, y) to:CGPointMake(x, y + dy) duration:0.12];
+}
+
+#pragma mark - Keyboard panel
+
 - (NSArray<NSArray<NSString *> *> *)keyboardRows {
     return @[
         @[@"ESC", @"F1", @"F2", @"F3", @"F4", @"F5"],
@@ -365,17 +504,119 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     [root addSubview:_keyboardPanel];
 }
 
-- (void)keyboardKeyTapped:(UIButton *)b {
-    // Không inject vào vị trí nút bàn phím; bàn phím dùng cho hiển thị / map sau này
-}
+- (void)keyboardKeyTapped:(UIButton *)b {}
 
 - (void)applyKeyboardVisibility {
     _keyboardPanel.hidden = !_keyboardVisible;
 }
 
-// ============================================================================
-// IOHID injection
-// ============================================================================
+#pragma mark - Tool panel & component panel
+
+- (void)buildToolPanel {
+    _componentPanel = [[UIView alloc] initWithFrame:CGRectMake(60, 120, UIScreen.mainScreen.bounds.size.width - 120, 260)];
+    _componentPanel.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.9];
+    _componentPanel.layer.cornerRadius = 12;
+    _componentPanel.layer.borderWidth = 1;
+    _componentPanel.layer.borderColor = [UIColor colorWithRed:0.3 green:0.4 blue:0.9 alpha:1].CGColor;
+    _componentPanel.hidden = YES;
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 10, _componentPanel.bounds.size.width, 30)];
+    title.text = @"Add component";
+    title.textColor = [UIColor whiteColor];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.font = [UIFont boldSystemFontOfSize:18];
+    [_componentPanel addSubview:title];
+
+    NSArray *names = @[@"Touch", @"Swipe", @"Mouse Scroll", @"Macro",
+                       @"Joystick", @"FPS View", @"Free Look", @"Mouse Pick"];
+    NSArray *types = @[@"touch", @"swipe", @"scroll", @"macro",
+                       @"joystick", @"fps", @"freelook", @"pick"];
+    CGFloat btnW = 70, btnH = 70, gap = 12;
+    CGFloat startX = 20, startY = 50;
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSUInteger col = i % 4;
+        NSUInteger row = i / 4;
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(startX + col * (btnW + gap), startY + row * (btnH + gap + 20), btnW, btnH);
+        b.layer.borderWidth = 1;
+        b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
+        b.layer.cornerRadius = 8;
+        b.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.8];
+        [b setTitle:names[i] forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:10];
+        b.tag = i;
+        [b addTarget:self action:@selector(componentPicked:) forControlEvents:UIControlEventTouchUpInside];
+        [_componentPanel addSubview:b];
+    }
+
+    [_window.rootViewController.view addSubview:_componentPanel];
+
+    _toolPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 100, 90, 300)];
+    _toolPanel.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.7];
+    _toolPanel.hidden = YES;
+
+    NSArray *tools = @[@"Edit keymap", @"Keymap Configs", @"Keyboard Typing", @"Settings"];
+    for (NSUInteger i = 0; i < tools.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(8, 20 + i * 66, 74, 56);
+        b.layer.cornerRadius = 10;
+        b.layer.borderWidth = 1;
+        b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
+        b.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.8];
+        [b setTitle:tools[i] forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:9];
+        [b addTarget:self action:@selector(toolTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [_toolPanel addSubview:b];
+    }
+    [_window.rootViewController.view addSubview:_toolPanel];
+
+    _toolPanelVisible = NO;
+}
+
+- (void)toolTapped:(UIButton *)b {
+    NSString *title = [b titleForState:UIControlStateNormal];
+    if ([title isEqualToString:@"Edit keymap"]) {
+        _componentPanel.hidden = !_componentPanel.hidden;
+    } else {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:@"Chưa có tùy chọn" preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [_window.rootViewController presentViewController:a animated:YES completion:nil];
+    }
+}
+
+- (void)componentPicked:(UIButton *)b {
+    NSString *title = [b titleForState:UIControlStateNormal];
+    NSArray *types = @[@"touch", @"swipe", @"scroll", @"macro",
+                       @"joystick", @"fps", @"freelook", @"pick"];
+    NSString *type = types[b.tag];
+    _componentPanel.hidden = YES;
+
+    GGMouseKeyButton *nb = [GGMouseKeyButton buttonWithType:UIButtonTypeCustom];
+    nb.keyName = title;
+    nb.actionType = type;
+    nb.frame = CGRectMake(UIScreen.mainScreen.bounds.size.width/2 - 24, UIScreen.mainScreen.bounds.size.height/2 - 24, 48, 48);
+    nb.layer.cornerRadius = 24;
+    nb.layer.borderWidth = 1.5;
+    nb.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
+    nb.backgroundColor = [UIColor colorWithWhite:0 alpha:0.3];
+    [nb setTitle:title forState:UIControlStateNormal];
+    [nb setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    nb.titleLabel.font = [UIFont systemFontOfSize:9];
+    [nb addTarget:self action:@selector(keyButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonPanned:)];
+    [nb addGestureRecognizer:pan];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonLongPressed:)];
+    lp.minimumPressDuration = 0.8;
+    [nb addGestureRecognizer:lp];
+
+    [_window.rootViewController.view addSubview:nb];
+    [_keyButtons addObject:nb];
+}
+
+#pragma mark - IOHID injection
+
 - (void)injectTapAtX:(CGFloat)x y:(CGFloat)y duration:(NSTimeInterval)dur {
     CGSize sz = UIScreen.mainScreen.bounds.size;
     double nx = (double)x / sz.width;
@@ -383,26 +624,19 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
     uint64_t now = mach_absolute_time();
     IOHIDEventRef down = IOHIDEventCreateDigitizerFingerEvent(
-        kCFAllocatorDefault, now,
-        1, 2,
+        kCFAllocatorDefault, now, 1, 2,
         kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
-        nx, ny, 0.0,
-        1.0, 0.0,
-        true, true, 0);
+        nx, ny, 0.0, 1.0, 0.0, true, true, 0);
     IOHIDEventSetIntegerValue(down, kIOHIDEventFieldIsBuiltIn, 1);
     IOHIDEventSetIntegerValue(down, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
     [self dispatchHID:down];
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(dur * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        uint64_t t2 = mach_absolute_time();
         IOHIDEventRef up = IOHIDEventCreateDigitizerFingerEvent(
-            kCFAllocatorDefault, t2,
-            1, 2,
+            kCFAllocatorDefault, mach_absolute_time(), 1, 2,
             kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
-            nx, ny, 0.0,
-            0.0, 0.0,
-            false, false, 0);
+            nx, ny, 0.0, 0.0, 0.0, false, false, 0);
         IOHIDEventSetIntegerValue(up, kIOHIDEventFieldIsBuiltIn, 1);
         IOHIDEventSetIntegerValue(up, kIOHIDEventFieldDigitizerIsDisplayCoordinates, 1);
         [self dispatchHID:up];
