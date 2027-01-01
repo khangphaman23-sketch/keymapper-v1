@@ -1,8 +1,8 @@
 Package: com.kindmops.ggmouse
 Name: GG Mouse
-Version: 0.1.4
+Version: 0.1.2
 Architecture: iphoneos-arm64
-Description: Virtual mouse cursor overlay for jailbroken iOS (GG Mouse style)
+Description: Virtual mouse cursor and keymapper overlay for jailbroken iOS
 Maintainer: kindmops
 Author: kindmops
 Section: Tweaks
