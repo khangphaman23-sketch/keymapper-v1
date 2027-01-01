@@ -1,13 +1,7 @@
+// GGMouseKeys.m
 #import "GGMouseKeys.h"
 
 @implementation GGMouseKeys
-
-+ (NSArray *)defaultButtons {
-    return @[];
-}
-
-+ (NSArray *)keyboardLayout {
-    return @[];
-}
-
++ (NSArray *)defaultButtons { return @[]; }
++ (NSArray *)keyboardLayout { return @[]; }
 @end
