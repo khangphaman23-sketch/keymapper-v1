@@ -1,15 +1,12 @@
 TARGET := iphone:clang:16.5:15.0
-ARCHS = arm64 arm64e
+ARCHS = arm64
 THEOS_PACKAGE_SCHEME = rootless
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = GGMouse
-GGMouse_FILES = Tweak.x GGMouseOverlay.m GGMousePrefs.m
-GGMouse_FRAMEWORKS = UIKit QuartzCore CoreGraphics
-GGMouse_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+APPLICATION_NAME = GGMouseLauncher
+GGMouseLauncher_FILES = main.m AppDelegate.m LauncherViewController.m
+GGMouseLauncher_FRAMEWORKS = UIKit Foundation
+GGMouseLauncher_CFLAGS = -fobjc-arc
 
-include $(THEOS_MAKE_PATH)/tweak.mk
-
-after-install::
-	install.exec "killall -9 SpringBoard"
+include $(THEOS_MAKE_PATH)/application.mk
