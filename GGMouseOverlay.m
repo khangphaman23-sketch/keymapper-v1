@@ -4,7 +4,6 @@
 #import <objc/message.h>
 #import <mach/mach_time.h>
 
-// --- IOHID private ---
 extern void IOHIDEventSystemClientScheduleWithRunLoop(void *client, CFRunLoopRef rl, CFStringRef mode);
 extern void *IOHIDEventSystemClientCreate(CFAllocatorRef alloc);
 typedef void *IOHIDEventRef;
@@ -29,7 +28,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// --- Window xuyên qua ---
 @interface GGMouseWindow : UIWindow
 @property (nonatomic, weak) UIView *interactiveView;
 @property (nonatomic, copy) BOOL (^extraHitTest)(CGPoint point, UIWindow *win);
@@ -50,7 +48,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 }
 @end
 
-// --- Nút ảo có metadata ---
 @interface GGMouseKeyButton : UIButton
 @property (nonatomic, copy) NSString *keyName;
 @property (nonatomic, copy) NSString *actionType;
@@ -58,7 +55,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 @implementation GGMouseKeyButton
 @end
 
-// --- Overlay ---
 @interface GGMouseOverlay () {
     GGMouseWindow *_window;
     UIView *_cursorView;
@@ -238,6 +234,55 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     [self updateCursorPosition];
 }
 
+#pragma mark - Physical keyboard / mouse
+
+- (NSDictionary<NSNumber *, NSString *> *)hidKeyMap {
+    return @{
+        @0x04: @"Q",
+        @0x05: @"W",
+        @0x06: @"E",
+        @0x07: @"R",
+        @0x08: @"T",
+        @0x2B: @"Tab",
+        @0x2C: @"Space",
+        @0x3A: @"F1",
+        @0x3B: @"F2",
+        @0x3C: @"F3",
+        @0x3D: @"F4",
+        @0x1D: @"Z",
+        @0x22: @"G",
+        @0x25: @"V",
+        @0x35: @"5",
+        @0x0E: @"Mouse"
+    };
+}
+
+- (void)handlePhysicalKeyCode:(uint32_t)usage {
+    NSString *name = [self hidKeyMap][@(usage)];
+    if (!name) return;
+    for (GGMouseKeyButton *b in _keyButtons) {
+        if ([b.keyName isEqualToString:name]) {
+            [self keyButtonTapped:b];
+            return;
+        }
+    }
+}
+
+- (void)handlePhysicalMouseDeltaX:(double)dx deltaY:(double)dy {
+    _cursorX += dx * 4.0;
+    _cursorY += dy * 4.0;
+    [self updateCursorPosition];
+}
+
+- (void)handlePhysicalMouseButton:(uint32_t)button down:(BOOL)down {
+    if (!down) return;
+    if (button == 0) {
+        [self injectTapAtX:_cursorX y:_cursorY duration:0.05];
+    } else if (button == 1) {
+        [self injectTapAtX:_cursorX y:_cursorY duration:0.20];
+    }
+}
+
 #pragma mark - Key definitions
 
 - (NSArray<NSDictionary *> *)keyDefinitions {
@@ -308,7 +353,7 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     }
 }
 
-#pragma mark - Action thực thi
+#pragma mark - Action
 
 - (void)keyButtonTapped:(GGMouseKeyButton *)b {
     NSString *type = b.actionType;
@@ -497,7 +542,7 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     _keyboardPanel.hidden = !_keyboardVisible;
 }
 
-#pragma mark - Tool panel & component panel
+#pragma mark - Tool / component panel
 
 - (void)buildToolPanel {
     _componentPanel = [[UIView alloc] initWithFrame:CGRectMake(60, 120, UIScreen.mainScreen.bounds.size.width - 120, 260)];
