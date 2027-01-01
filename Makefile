@@ -5,8 +5,8 @@ THEOS_PACKAGE_SCHEME = rootless
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = GGMouse
-GGMouse_FILES = Tweak.x GGMouseOverlay.m GGMousePrefs.m GGMouseKeys.m
-GGMouse_FRAMEWORKS = UIKit QuartzCore CoreGraphics
+GGMouse_FILES = Tweak.x GGMouseOverlay.m GGMousePrefs.m GGMouseKeys.m GGMouseHID.m
+GGMouse_FRAMEWORKS = UIKit QuartzCore CoreGraphics IOKit
 GGMouse_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 GGMouse_LDFLAGS = -Wl,-undefined,dynamic_lookup
 
