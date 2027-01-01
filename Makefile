@@ -1,6 +1,6 @@
 TARGET := iphone:clang:16.5:15.0
 ARCHS = arm64 arm64e
-THEOS_PACKAGE_SCHEME = rootless
+THEOS_PACKAGE_SCHEME = roothide
 
 include $(THEOS)/makefiles/common.mk
 
@@ -11,6 +11,3 @@ GGMouse_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
 GGMouse_LDFLAGS = -Wl,-undefined,dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/tweak.mk
-
-after-install::
-	install.exec "killall -9 SpringBoard"
