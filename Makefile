@@ -8,6 +8,7 @@ TWEAK_NAME = GGMouse
 GGMouse_FILES = Tweak.x GGMouseOverlay.m GGMousePrefs.m GGMouseKeys.m
 GGMouse_FRAMEWORKS = UIKit QuartzCore CoreGraphics
 GGMouse_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+GGMouse_LDFLAGS = -Wl,-undefined,dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
