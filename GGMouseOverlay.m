@@ -53,8 +53,7 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 // --- Nút ảo có metadata ---
 @interface GGMouseKeyButton : UIButton
 @property (nonatomic, copy) NSString *keyName;
-@property (nonatomic, copy) NSString *actionType; // touch, swipe, scroll, joystick, fps, freelook, pick, macro
-@property (nonatomic, assign) BOOL isHolding;     // đang giữ ngón (fps/freelook/joystick)
+@property (nonatomic, copy) NSString *actionType;
 @end
 @implementation GGMouseKeyButton
 @end
@@ -77,10 +76,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
     UIView *_toolPanel;
     UIView *_componentPanel;
-    BOOL _toolPanelVisible;
-
-    // trạng thái giữ touch cho joystick/fps/freelook
-    BOOL _fingerDown;
 }
 @end
 
@@ -140,7 +135,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     UIView *root = _window.rootViewController.view;
     root.frame = _window.bounds;
 
-    // Cursor
     _cursorView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, _size, _size)];
     _cursorView.backgroundColor = [UIColor clearColor];
     _cursorView.layer.cornerRadius = _size / 2.0;
@@ -203,7 +197,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     _window.hidden = YES;
     _window = nil;
     _cursorView = nil;
-    _fingerDown = NO;
 }
 
 - (void)toggle {
@@ -269,10 +262,10 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
         @{@"t": @"M2", @"type": @"touch",    @"x": @0.88, @"y": @0.38},
         @{@"t": @"M3", @"type": @"scroll",   @"x": @0.92, @"y": @0.45},
 
-        @{@"t": @"Run",   @"type": @"joystick", @"x": @0.65, @"y": @0.45},
-        @{@"t": @"Crouch",@"type": @"fps",      @"x": @0.74, @"y": @0.45},
-        @{@"t": @"Side",  @"type": @"freelook", @"x": @0.86, @"y": @0.55},
-        @{@"t": @"Mouse", @"type": @"pick",     @"x": @0.88, @"y": @0.70}
+        @{@"t": @"Run",    @"type": @"joystick", @"x": @0.65, @"y": @0.45},
+        @{@"t": @"Crouch", @"type": @"fps",      @"x": @0.74, @"y": @0.45},
+        @{@"t": @"Side",   @"type": @"freelook", @"x": @0.86, @"y": @0.55},
+        @{@"t": @"Mouse",  @"type": @"pick",     @"x": @0.88, @"y": @0.70}
     ];
 }
 
@@ -303,11 +296,9 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
         [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
         [b addTarget:self action:@selector(keyButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
 
-        // Kéo để di chuyển nút
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonPanned:)];
         [b addGestureRecognizer:pan];
 
-        // Nhấn giữ lâu để đổi phím / chức năng
         UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonLongPressed:)];
         lp.minimumPressDuration = 0.8;
         [b addGestureRecognizer:lp];
@@ -317,7 +308,7 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     }
 }
 
-#pragma mark - Action thực thi theo loại
+#pragma mark - Action thực thi
 
 - (void)keyButtonTapped:(GGMouseKeyButton *)b {
     NSString *type = b.actionType;
@@ -332,7 +323,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     } else if ([type isEqualToString:@"pick"]) {
         [self injectTapAtX:_cursorX y:_cursorY duration:0.05];
     } else {
-        // touch/fps/freelook/joystick tap ngắn = 1 tap
         [self injectTapAtX:p.x y:p.y duration:0.05];
     }
 }
@@ -397,7 +387,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 #pragma mark - Macro / swipe / scroll
 
 - (void)runMacroAtPoint:(CGPoint)p {
-    // Macro mẫu: 3 cú tap liên tiếp tại cùng điểm
     for (int i = 0; i < 3; i++) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.12 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
@@ -411,9 +400,8 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     double nx1 = a.x / sz.width, ny1 = a.y / sz.height;
     double nx2 = b.x / sz.width, ny2 = b.y / sz.height;
 
-    uint64_t now = mach_absolute_time();
     IOHIDEventRef down = IOHIDEventCreateDigitizerFingerEvent(
-        kCFAllocatorDefault, now, 1, 2,
+        kCFAllocatorDefault, mach_absolute_time(), 1, 2,
         kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
         nx1, ny1, 0.0, 1.0, 0.0, true, true, 0);
     IOHIDEventSetIntegerValue(down, kIOHIDEventFieldIsBuiltIn, 1);
@@ -450,7 +438,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 }
 
 - (void)injectScrollAtX:(CGFloat)x y:(CGFloat)y dy:(CGFloat)dy {
-    // Mô phỏng scroll bằng 1 swipe ngắn dọc
     [self injectSwipeFrom:CGPointMake(x, y) to:CGPointMake(x, y + dy) duration:0.12];
 }
 
@@ -529,8 +516,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
     NSArray *names = @[@"Touch", @"Swipe", @"Mouse Scroll", @"Macro",
                        @"Joystick", @"FPS View", @"Free Look", @"Mouse Pick"];
-    NSArray *types = @[@"touch", @"swipe", @"scroll", @"macro",
-                       @"joystick", @"fps", @"freelook", @"pick"];
     CGFloat btnW = 70, btnH = 70, gap = 12;
     CGFloat startX = 20, startY = 50;
     for (NSUInteger i = 0; i < names.count; i++) {
@@ -571,8 +556,6 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
         [_toolPanel addSubview:b];
     }
     [_window.rootViewController.view addSubview:_toolPanel];
-
-    _toolPanelVisible = NO;
 }
 
 - (void)toolTapped:(UIButton *)b {
@@ -588,15 +571,24 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
 
 - (void)componentPicked:(UIButton *)b {
     NSString *title = [b titleForState:UIControlStateNormal];
+    _componentPanel.hidden = YES;
+
+    NSArray *names = @[@"Touch", @"Swipe", @"Mouse Scroll", @"Macro",
+                       @"Joystick", @"FPS View", @"Free Look", @"Mouse Pick"];
     NSArray *types = @[@"touch", @"swipe", @"scroll", @"macro",
                        @"joystick", @"fps", @"freelook", @"pick"];
-    NSString *type = types[b.tag];
-    _componentPanel.hidden = YES;
+
+    NSString *type = @"touch";
+    NSUInteger idx = [names indexOfObject:title];
+    if (idx != NSNotFound && idx < types.count) {
+        type = types[idx];
+    }
 
     GGMouseKeyButton *nb = [GGMouseKeyButton buttonWithType:UIButtonTypeCustom];
     nb.keyName = title;
     nb.actionType = type;
-    nb.frame = CGRectMake(UIScreen.mainScreen.bounds.size.width/2 - 24, UIScreen.mainScreen.bounds.size.height/2 - 24, 48, 48);
+    nb.frame = CGRectMake(UIScreen.mainScreen.bounds.size.width/2 - 24,
+                          UIScreen.mainScreen.bounds.size.height/2 - 24, 48, 48);
     nb.layer.cornerRadius = 24;
     nb.layer.borderWidth = 1.5;
     nb.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
@@ -605,8 +597,10 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     [nb setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     nb.titleLabel.font = [UIFont systemFontOfSize:9];
     [nb addTarget:self action:@selector(keyButtonTapped:) forControlEvents:UIControlEventTouchUpInside];
+
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonPanned:)];
     [nb addGestureRecognizer:pan];
+
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(keyButtonLongPressed:)];
     lp.minimumPressDuration = 0.8;
     [nb addGestureRecognizer:lp];
@@ -622,9 +616,8 @@ static inline CGFloat clampf(CGFloat v, CGFloat lo, CGFloat hi) {
     double nx = (double)x / sz.width;
     double ny = (double)y / sz.height;
 
-    uint64_t now = mach_absolute_time();
     IOHIDEventRef down = IOHIDEventCreateDigitizerFingerEvent(
-        kCFAllocatorDefault, now, 1, 2,
+        kCFAllocatorDefault, mach_absolute_time(), 1, 2,
         kIOHIDDigitizerEventRange | kIOHIDDigitizerEventTouch,
         nx, ny, 0.0, 1.0, 0.0, true, true, 0);
     IOHIDEventSetIntegerValue(down, kIOHIDEventFieldIsBuiltIn, 1);
