@@ -4,12 +4,15 @@
 <dict>
     <key>Filter</key>
     <dict>
+        <key>Mode</key>
+        <string>Any</string>
         <key>Bundles</key>
         <array>
             <string>com.garena.game.kgvn</string>
             <string>com.vng.pubgmobile</string>
             <string>com.tencent.ig</string>
             <string>com.dts.freefireth</string>
+            <string>com.apple.springboard</string>
         </array>
     </dict>
 </dict>
