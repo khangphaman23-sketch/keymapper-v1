@@ -21,12 +21,16 @@
     [self buildContent];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"ggm_active_bundle"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self reloadGames];
 }
-
-#pragma mark - Lưu game
 
 - (NSString *)gamesPath {
     NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
@@ -35,16 +39,12 @@
 
 - (void)loadSavedGames {
     NSArray *saved = [NSArray arrayWithContentsOfFile:[self gamesPath]];
-    if (saved.count) {
-        self.games = [saved mutableCopy];
-    }
+    if (saved.count) self.games = [saved mutableCopy];
 }
 
 - (void)saveGames {
     [self.games writeToFile:[self gamesPath] atomically:YES];
 }
-
-#pragma mark - UI TopBar
 
 - (void)buildTopBar {
     self.topBar = [[UIView alloc] init];
@@ -110,8 +110,6 @@
     return l;
 }
 
-#pragma mark - UI TabBar
-
 - (void)buildTabBar {
     self.tabBar = [[UIView alloc] init];
     self.tabBar.translatesAutoresizingMaskIntoConstraints = NO;
@@ -148,8 +146,6 @@
         [stack.bottomAnchor constraintEqualToAnchor:self.tabBar.bottomAnchor constant:-20]
     ]];
 }
-
-#pragma mark - Content
 
 - (void)buildContent {
     self.contentView = [[UIView alloc] init];
@@ -207,9 +203,7 @@
         iv.clipsToBounds = YES;
         iv.contentMode = UIViewContentModeScaleAspectFit;
         iv.image = icon;
-        if (!icon) {
-            iv.backgroundColor = [UIColor colorWithWhite:1 alpha:0.15];
-        }
+        if (!icon) iv.backgroundColor = [UIColor colorWithWhite:1 alpha:0.15];
         [card addSubview:iv];
 
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(8, cardH - 50, cardW - 16, 30)];
@@ -258,22 +252,17 @@
     if ([app respondsToSelector:s1]) {
         return ((UIImage *(*)(id, SEL, int))objc_msgSend)(app, s1, 0);
     }
-
     SEL s2 = sel_registerName("iconForVariant:checkMask:");
     if ([app respondsToSelector:s2]) {
         return ((UIImage *(*)(id, SEL, int, unsigned int))objc_msgSend)(app, s2, 0, 0);
     }
-
     SEL s3 = sel_registerName("iconDataForVariant:");
     if ([app respondsToSelector:s3]) {
         NSData *data = ((NSData *(*)(id, SEL, int))objc_msgSend)(app, s3, 0);
         if (data) return [UIImage imageWithData:data];
     }
-
     return nil;
 }
-
-#pragma mark - Chọn game từ app đã cài
 
 - (NSArray<NSDictionary *> *)installedApps {
     NSMutableArray *result = [NSMutableArray array];
@@ -320,7 +309,7 @@
     NSArray *apps = [self installedApps];
     if (apps.count == 0) {
         UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Không tìm thấy app"
-                                                                  message:@"Không lấy được danh sách app cài sẵn (cần chạy trên máy jailbreak)."
+                                                                  message:@"Không lấy được danh sách app cài sẵn."
                                                            preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:a animated:YES completion:nil];
@@ -336,9 +325,7 @@
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *a) {
             for (NSDictionary *existing in self.games) {
-                if ([existing[@"bundle"] isEqualToString:g[@"bundle"]]) {
-                    return;
-                }
+                if ([existing[@"bundle"] isEqualToString:g[@"bundle"]]) return;
             }
             [self.games addObject:g];
             [self saveGames];
@@ -347,10 +334,8 @@
     }
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
-
     sheet.popoverPresentationController.sourceView = self.topBar;
     sheet.popoverPresentationController.sourceRect = self.topBar.bounds;
-
     [self presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -372,22 +357,12 @@
     [self presentViewController:a animated:YES completion:nil];
 }
 
-#pragma mark - Start game
-
 - (void)startGame:(UIButton *)sender {
     NSInteger idx = sender.tag;
     if (idx < 0 || idx >= (NSInteger)self.games.count) return;
     NSDictionary *g = self.games[idx];
     NSString *bundle = g[@"bundle"];
-
-    if (!bundle.length) {
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Thiếu Bundle ID"
-                                                                  message:@"Game này không có bundle id."
-                                                           preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
-        return;
-    }
+    if (!bundle.length) return;
 
     [[NSUserDefaults standardUserDefaults] setObject:bundle forKey:@"ggm_active_bundle"];
     [[NSUserDefaults standardUserDefaults] synchronize];
@@ -405,16 +380,8 @@
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@://", bundle]];
     if ([[UIApplication sharedApplication] canOpenURL:url]) {
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-    } else {
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Không mở được game"
-                                                                  message:@"LSApplicationWorkspace không khả dụng."
-                                                           preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
     }
 }
-
-#pragma mark - Tab bar
 
 - (void)tabTapped:(UIButton *)b {
     for (UIView *v in b.superview.subviews) {
