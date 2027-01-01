@@ -2,35 +2,12 @@
 
 @implementation GGMouseKeys
 
-+ (NSArray<NSDictionary *> *)defaultButtons {
-    // title, x (0..1), y (0..1)
-    return @[
-        @{@"t": @"F1",  @"x": @0.88, @"y": @0.10},
-        @{@"t": @"F2",  @"x": @0.80, @"y": @0.10},
-        @{@"t": @"F3",  @"x": @0.72, @"y": @0.10},
-        @{@"t": @"F4",  @"x": @0.64, @"y": @0.10},
-        @{@"t": @"Tab", @"x": @0.06, @"y": @0.18},
-        @{@"t": @"Q",   @"x": @0.14, @"y": @0.14},
-        @{@"t": @"V",   @"x": @0.54, @"y": @0.26},
-        @{@"t": @"E",   @"x": @0.60, @"y": @0.19},
-        @{@"t": @"G",   @"x": @0.55, @"y": @0.40},
-        @{@"t": @"Z",   @"x": @0.78, @"y": @0.40},
-        @{@"t": @"5",   @"x": @0.16, @"y": @0.36},
-        @{@"t": @"T",   @"x": @0.35, @"y": @0.20},
-        @{@"t": @"Mouse", @"x": @0.82, @"y": @0.30}
-    ];
++ (NSArray *)defaultButtons {
+    return @[];
 }
 
-+ (NSArray<NSArray<NSString *> *> *)keyboardLayout {
-    // Hàng phím: mỗi phần tử là mảng title trong 1 hàng
-    return @[
-        @[@"ESC", @"F1", @"F2", @"F3", @"F4", @"F5"],
-        @[@"1", @"2", @"3", @"4", @"5"],
-        @[@"Q", @"W", @"E", @"R", @"T"],
-        @[@"A", @"S", @"D", @"F", @"G"],
-        @[@"Z", @"X", @"C", @"V", @"B"],
-        @[@"TAB", @"SHIFT", @"SPACE", @"ENTER"]
-    ];
++ (NSArray *)keyboardLayout {
+    return @[];
 }
 
 @end
