@@ -1,8 +1,9 @@
 TARGET := iphone:clang:16.5:15.0
 ARCHS = arm64
-THEOS_PACKAGE_SCHEME = rootless
 
 include $(THEOS)/makefiles/common.mk
+
+THEOS_PACKAGE_SCHEME = rootless
 
 APPLICATION_NAME = GGMouseLauncher
 GGMouseLauncher_FILES = main.m AppDelegate.m LauncherViewController.m
