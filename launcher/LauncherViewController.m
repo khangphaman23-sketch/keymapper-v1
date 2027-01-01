@@ -1,5 +1,6 @@
 #import "LauncherViewController.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 @interface LauncherViewController ()
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *games;
@@ -200,7 +201,6 @@
         card.layer.borderWidth = 1;
         card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.6].CGColor;
 
-        // Icon app nếu có
         UIImage *icon = [self iconForBundle:g[@"bundle"]];
         UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake((cardW - 96) / 2, 20, 96, 96)];
         iv.layer.cornerRadius = 18;
@@ -212,7 +212,6 @@
         }
         [card addSubview:iv];
 
-        // Tên game
         UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(8, cardH - 50, cardW - 16, 30)];
         name.text = g[@"name"];
         name.textColor = [UIColor whiteColor];
@@ -223,13 +222,11 @@
         name.clipsToBounds = YES;
         [card addSubview:name];
 
-        // Giữ lâu để xoá game
         UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(cardLongPressed:)];
         lp.minimumPressDuration = 0.8;
         [card addGestureRecognizer:lp];
         card.tag = 1000 + i;
 
-        // Nút Start
         UIButton *start = [UIButton buttonWithType:UIButtonTypeSystem];
         start.frame = CGRectMake(x + (cardW - 110) / 2, y + cardH + 10, 110, 32);
         [start setTitle:@"Start Game" forState:UIControlStateNormal];
@@ -248,24 +245,31 @@
 - (UIImage *)iconForBundle:(NSString *)bundle {
     if (!bundle.length) return nil;
     Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
-    id ws = [wsClass performSelector:@selector(defaultWorkspace)];
-    SEL sel = NSSelectorFromString(@"applicationForBundleIdentifier:");
-    if (![ws respondsToSelector:sel]) return nil;
-    id app = ((id (*)(id, SEL, NSString *))objc_msgSend)(ws, sel, bundle);
+    if (!wsClass) return nil;
+    id ws = ((id (*)(id, SEL))objc_msgSend)(wsClass, sel_registerName("defaultWorkspace"));
+    if (!ws) return nil;
+
+    SEL appSel = sel_registerName("applicationForBundleIdentifier:");
+    if (![ws respondsToSelector:appSel]) return nil;
+    id app = ((id (*)(id, SEL, NSString *))objc_msgSend)(ws, appSel, bundle);
     if (!app) return nil;
-    SEL iconSel = NSSelectorFromString(@"iconForVariant:");
-    SEL iconSel2 = NSSelectorFromString(@"iconForVariant:checkMask:");
-    SEL iconSel3 = NSSelectorFromString(@"iconDataForVariant:");
-    if ([app respondsToSelector:iconSel]) {
-        return ((UIImage *(*)(id, SEL, int))objc_msgSend)(app, iconSel, 0);
+
+    SEL s1 = sel_registerName("iconForVariant:");
+    if ([app respondsToSelector:s1]) {
+        return ((UIImage *(*)(id, SEL, int))objc_msgSend)(app, s1, 0);
     }
-    if ([app respondsToSelector:iconSel2]) {
-        return ((UIImage *(*)(id, SEL, int, unsigned int))objc_msgSend)(app, iconSel2, 0, 0);
+
+    SEL s2 = sel_registerName("iconForVariant:checkMask:");
+    if ([app respondsToSelector:s2]) {
+        return ((UIImage *(*)(id, SEL, int, unsigned int))objc_msgSend)(app, s2, 0, 0);
     }
-    if ([app respondsToSelector:iconSel3]) {
-        NSData *data = ((NSData *(*)(id, SEL, int))objc_msgSend)(app, iconSel3, 0);
+
+    SEL s3 = sel_registerName("iconDataForVariant:");
+    if ([app respondsToSelector:s3]) {
+        NSData *data = ((NSData *(*)(id, SEL, int))objc_msgSend)(app, s3, 0);
         if (data) return [UIImage imageWithData:data];
     }
+
     return nil;
 }
 
@@ -275,27 +279,32 @@
     NSMutableArray *result = [NSMutableArray array];
     Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
     if (!wsClass) return result;
-    id ws = [wsClass performSelector:@selector(defaultWorkspace)];
-    SEL sel = NSSelectorFromString(@"allInstalledApplications");
-    if (![ws respondsToSelector:sel]) return result;
+    id ws = ((id (*)(id, SEL))objc_msgSend)(wsClass, sel_registerName("defaultWorkspace"));
+    if (!ws) return result;
 
-    NSArray *apps = ((NSArray *(*)(id, SEL))objc_msgSend)(ws, sel);
+    SEL allSel = sel_registerName("allInstalledApplications");
+    if (![ws respondsToSelector:allSel]) return result;
+
+    NSArray *apps = ((NSArray *(*)(id, SEL))objc_msgSend)(ws, allSel);
     for (id app in apps) {
         NSString *bundle = nil;
         NSString *name = nil;
-        if ([app respondsToSelector:@selector(bundleIdentifier)]) {
-            bundle = [app performSelector:@selector(bundleIdentifier)];
+
+        SEL bSel = sel_registerName("bundleIdentifier");
+        if ([app respondsToSelector:bSel]) {
+            bundle = ((NSString *(*)(id, SEL))objc_msgSend)(app, bSel);
         }
-        if ([app respondsToSelector:@selector(localizedName)]) {
-            name = [app performSelector:@selector(localizedName)];
+        SEL nSel = sel_registerName("localizedName");
+        if ([app respondsToSelector:nSel]) {
+            name = ((NSString *(*)(id, SEL))objc_msgSend)(app, nSel);
         }
         if (!name.length) {
-            if ([app respondsToSelector:@selector(itemName)]) {
-                name = [app performSelector:@selector(itemName)];
+            SEL iSel = sel_registerName("itemName");
+            if ([app respondsToSelector:iSel]) {
+                name = ((NSString *(*)(id, SEL))objc_msgSend)(app, iSel);
             }
         }
         if (!bundle.length || !name.length) continue;
-        // Bỏ qua một số app nội bộ của hệ thống
         if ([bundle hasPrefix:@"com.apple."]) continue;
         if ([bundle isEqualToString:[[NSBundle mainBundle] bundleIdentifier]]) continue;
 
@@ -328,7 +337,6 @@
                                                 handler:^(UIAlertAction *a) {
             for (NSDictionary *existing in self.games) {
                 if ([existing[@"bundle"] isEqualToString:g[@"bundle"]]) {
-                    // Đã có rồi thì bỏ qua
                     return;
                 }
             }
@@ -340,7 +348,6 @@
 
     [sheet addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
 
-    // Hỗ trợ iPad
     sheet.popoverPresentationController.sourceView = self.topBar;
     sheet.popoverPresentationController.sourceRect = self.topBar.bounds;
 
@@ -382,22 +389,19 @@
         return;
     }
 
-    // Ghi lại bundle game đang chạy để tweak biết lúc nào bật overlay
     [[NSUserDefaults standardUserDefaults] setObject:bundle forKey:@"ggm_active_bundle"];
     [[NSUserDefaults standardUserDefaults] synchronize];
 
-    // Mở game qua LSApplicationWorkspace
     Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
     if (wsClass) {
-        id ws = [wsClass performSelector:@selector(defaultWorkspace)];
-        SEL openSel = NSSelectorFromString(@"openApplicationWithBundleID:");
-        if ([ws respondsToSelector:openSel]) {
-            [ws performSelector:openSel withObject:bundle];
+        id ws = ((id (*)(id, SEL))objc_msgSend)(wsClass, sel_registerName("defaultWorkspace"));
+        SEL openSel = sel_registerName("openApplicationWithBundleID:");
+        if (ws && [ws respondsToSelector:openSel]) {
+            ((void (*)(id, SEL, NSString *))objc_msgSend)(ws, openSel, bundle);
             return;
         }
     }
 
-    // Fallback: nếu game có URL scheme
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@://", bundle]];
     if ([[UIApplication sharedApplication] canOpenURL:url]) {
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
