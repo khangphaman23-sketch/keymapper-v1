@@ -21,7 +21,7 @@
     ];
 }
 
-+ (NSArray<NSDictionary *> *)keyboardLayout {
++ (NSArray<NSDictionary *> *> *)keyboardLayout {
     // Hàng phím: mỗi phần tử là mảng title trong 1 hàng
     return @[
         @[@"ESC", @"F1", @"F2", @"F3", @"F4", @"F5"],
