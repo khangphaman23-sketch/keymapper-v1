@@ -6,7 +6,10 @@
     <dict>
         <key>Bundles</key>
         <array>
-            <string>com.apple.springboard</string>
+            <string>com.garena.game.kgvn</string>
+            <string>com.vng.pubgmobile</string>
+            <string>com.tencent.ig</string>
+            <string>com.dts.freefireth</string>
         </array>
     </dict>
 </dict>
