@@ -38,10 +38,10 @@ jobs:
           sudo mv /tmp/ldid /usr/local/bin/ldid
           ldid -v || true
 
-      - name: Install Theos
+      - name: Install Theos (roothide)
         run: |
           export THEOS=$HOME/theos
-          git clone --recursive https://github.com/theos/theos.git $THEOS
+          git clone --recursive https://github.com/roothide/theos.git $THEOS
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
 
@@ -70,8 +70,6 @@ jobs:
         run: |
           export THEOS=$HOME/theos
           cd launcher
-          echo "PWD=$(pwd)"
-          ls -la
           make clean || true
           make package FINALPACKAGE=1
 
@@ -80,7 +78,6 @@ jobs:
           mkdir -p out/debs
           cp packages/*.deb out/debs/ 2>/dev/null || true
           cp launcher/packages/*.deb out/debs/ 2>/dev/null || true
-          echo "Collected packages:"
           ls -la out/debs/
           if [ -z "$(ls -A out/debs/*.deb 2>/dev/null)" ]; then
             echo "ERROR: no .deb files found"
@@ -97,10 +94,9 @@ jobs:
           Label: GG Mouse
           Suite: stable
           Version: 1.0
-          Architectures: iphoneos-arm64
+          Architectures: iphoneos-arm64e
           Components: main
           EOF
-          ls -la
 
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
