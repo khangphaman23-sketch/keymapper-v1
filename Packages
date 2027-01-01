@@ -5,10 +5,10 @@ Maintainer: kindmops
 Installed-Size: 252
 Depends: mobilesubstrate, firmware (>= 15.0)
 Filename: debs/com.kindmops.ggmouse_0.1.2_iphoneos-arm64.deb
-Size: 26992
-MD5sum: 84482572a7cd7035e1c3a8a2bb75a4ea
-SHA1: b08a0118092b7721e65f32ef19dae632a756713b
-SHA256: 66d63094b9e5f359278231df7ebacfa995158fee5535c9e2239ca2b766d20e0f
+Size: 27150
+MD5sum: b19661c6ad7c24931c45797617c30b04
+SHA1: 1a15c5ac0d10efce72aff4eb248c3809dfbd63bd
+SHA256: 953072fd2fc8f0d2d16a6700060cf3c22625a054dbd1af572e988d956425e6c9
 Section: Tweaks
 Description: Virtual mouse cursor and keymapper overlay for jailbroken iOS
 Author: kindmops
@@ -22,9 +22,9 @@ Installed-Size: 104
 Depends: firmware (>= 15.0)
 Filename: debs/com.kindmops.ggmouse.launcher_0.1.2_iphoneos-arm64.deb
 Size: 14892
-MD5sum: c6b2b3f5b1bab33f3781aeeff17bc436
-SHA1: 27821527ecff02a9f72bcd6b9172db4f3284ac07
-SHA256: 65ed6bf99f4d94b05e57f3e916cac3d0cec0d044d5100ec7ff2c7f3572ec616b
+MD5sum: b84d636ded5c9bf138f2240179d20a5d
+SHA1: 7f090a84fd12e81524c2e335fe494e014aece6f8
+SHA256: 9680214d9bd175e5e6610182157eb69f02611d2657f082a8f729026f2bc9101d
 Section: Applications
 Description: Launcher app for GG Mouse
 Author: kindmops
